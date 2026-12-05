@@ -27,3 +27,12 @@ config/gmail_token.json
 setup/mail_seen.json
 setup/checkpoints/
 setup/recovery/
+
+# Browser-extension runtime data, secrets and personal config (kept local; the repo is public)
+setup/extension_token.txt
+setup/job_matches.json
+setup/job_matches.json.bak
+setup/extension_inbox.json
+setup/extension_queries_state.json
+config/resume_profile.json
+config/platform_permissions.json

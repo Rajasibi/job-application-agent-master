@@ -1,7 +1,6 @@
 @echo off
 REM One-time login for Naukri, Indeed and foundit.
-REM You type your password into each website yourself; only the session is saved,
-REM locally, to playwright\<site>_auth.json. Re-run when a site logs you out.
+REM Sign in manually; each site uses the same persistent profile as the agent.
 setlocal
 cd /d "%~dp0.."
 set "NODE_EXE=%ProgramFiles%\nodejs\node.exe"
@@ -25,19 +24,30 @@ echo.
 echo ============================================
 echo   One-time login (Naukri, Indeed, foundit)
 echo ============================================
-echo A browser opens for each site. Log in, then come back here and press Enter.
-echo Type "skip" instead to skip a site.
+echo A browser opens for each site. Log in and solve any checks yourself.
+echo Close the browser window after you are logged in to continue to the next site.
+echo Run with "indeed" to set up only the Indeed profile.
 echo.
+
+if not "%~1"=="" if /I not "%~1"=="indeed" (
+  echo ERROR: The only supported site argument is indeed.
+  pause
+  exit /b 2
+)
+if /I "%~1"=="indeed" (
+  call :login indeed || goto failed
+  goto done
+)
 
 call :login naukri || goto failed
 call :login indeed || goto failed
 call :login foundit || goto failed
 
+:done
 echo.
-echo Done. Saved sessions:
-dir /b playwright\*_auth.json 2>nul
+echo Done. Persistent profiles are in setup\profiles.
 echo.
-echo Next: open the dashboard and click "Retry all login failures".
+echo Next: start the agent. It will reuse these site profiles.
 pause
 endlocal
 exit /b 0

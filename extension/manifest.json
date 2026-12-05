@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "Job Agent Capture (Naukri, Indeed, Foundit)",
+  "version": "1.0.0",
+  "description": "User-assisted capture of job-detail pages you open yourself, sent to your local Job Agent helper. Never applies, never reads cookies or passwords.",
+  "permissions": ["storage", "activeTab"],
+  "host_permissions": [
+    "https://*.naukri.com/*",
+    "https://*.indeed.com/*",
+    "https://*.foundit.in/*",
+    "http://127.0.0.1:9999/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Job Agent Capture", "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://*.naukri.com/*", "https://*.indeed.com/*", "https://*.foundit.in/*"],
+      "js": ["common.js", "connectors/naukri.js", "connectors/indeed.js", "connectors/foundit.js", "content.js"],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

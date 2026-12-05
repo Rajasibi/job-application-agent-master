@@ -12,7 +12,10 @@ async function extractFields(scope) {
       if (el.type === 'file') return true; // file inputs are often visually hidden behind a button
       const r = el.getBoundingClientRect();
       const st = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && st.visibility !== 'hidden' && st.display !== 'none';
+      if (r.width === 0 || r.height === 0 || st.visibility === 'hidden' || st.display === 'none') return false;
+      if (r.left < -200 || r.top < -200) return false; // off-screen honeypot trap
+      if (Number(st.opacity) === 0) return false;       // zero-opacity honeypot trap
+      return true;
     };
     let n = root.querySelectorAll('[data-agent-ref]').length;
     const ref = el => {

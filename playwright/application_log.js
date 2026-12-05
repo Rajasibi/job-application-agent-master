@@ -123,6 +123,8 @@ function upsert(record, opts = {}) {
     record = { ...record, next_action: DEFAULT_ACTION[record.status] || '' };
   }
   const clean = Object.fromEntries(Object.entries(record).filter(([, v]) => v !== undefined && v !== null && v !== ''));
+  // Nothing new for an existing record (e.g. a waiting job re-queued at start-up): leave it, and its updated_at, untouched.
+  if (i >= 0 && Object.entries(clean).every(([k, v]) => k === 'id' || JSON.stringify(data.applications[i][k]) === JSON.stringify(v))) return data.applications[i];
   const merged = i >= 0
     ? { ...data.applications[i], ...clean, id, updated_at: now }
     : { id, timestamp: now, updated_at: now, ...clean };

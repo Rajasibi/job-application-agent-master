@@ -3,6 +3,11 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const path = require('path');
+const os = require('os');
+const testProfileRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-profile-test-'));
+process.env.JOB_AGENT_PROFILE_DIR = path.join(testProfileRoot, 'profiles');
+process.env.JOB_AGENT_HEADLESS = '1';
 const { run } = require('../application_engine');
 const naukri = require('../naukri_apply').handler;
 const indeed = require('../indeed_apply').handler;
@@ -10,7 +15,7 @@ const { startServer, testProfile, tempFiles } = require('./helpers');
 
 let srv; let files;
 test.before(async () => { srv = await startServer(); files = tempFiles(); });
-test.after(async () => { await srv.close(); files.cleanup(); });
+test.after(async () => { await srv.close(); files.cleanup(); fs.rmSync(testProfileRoot, { recursive: true, force: true }); });
 
 const base = extra => ({
   mode: 'prefill', company: 'Acme', title: 'GenAI Engineer', profile: testProfile,
@@ -130,6 +135,28 @@ test('Indeed: Indeed Apply is not automated (no click), Cloudflare -> SECURITY_C
 test('missing saved login -> LOGIN_REQUIRED before opening the site', async () => {
   const r = await run(base({ platform: 'naukri', url: `${srv.base}/naukri_like.html`, handler: { ...naukri, storageState: 'C:/definitely/missing_auth.json' } }));
   assert.equal(r.status, 'LOGIN_REQUIRED');
+});
+
+test('visible Indeed run reuses a persistent profile without a storage-state file', async () => {
+  const previousProfileRoot = process.env.JOB_AGENT_PROFILE_DIR;
+  const previousHeadless = process.env.JOB_AGENT_HEADLESS;
+  process.env.JOB_AGENT_PROFILE_DIR = path.join(files.dir, 'profiles');
+  process.env.JOB_AGENT_HEADLESS = '1';
+  fs.mkdirSync(path.join(process.env.JOB_AGENT_PROFILE_DIR, 'indeed'), { recursive: true });
+  try {
+    const r = await run(base({
+      mode: 'check',
+      platform: 'indeed',
+      url: `${srv.base}/indeed_like.html`,
+      handler: { ...indeed, storageState: path.join(files.dir, 'missing_indeed_auth.json') }
+    }));
+    assert.equal(r.status, 'AWAITING_MANUAL_SUBMIT', r.note);
+  } finally {
+    if (previousProfileRoot === undefined) delete process.env.JOB_AGENT_PROFILE_DIR;
+    else process.env.JOB_AGENT_PROFILE_DIR = previousProfileRoot;
+    if (previousHeadless === undefined) delete process.env.JOB_AGENT_HEADLESS;
+    else process.env.JOB_AGENT_HEADLESS = previousHeadless;
+  }
 });
 
 test('a crashing handler returns FAILED instead of throwing (loop keeps going)', async () => {

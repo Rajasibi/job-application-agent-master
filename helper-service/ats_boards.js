@@ -38,7 +38,7 @@ const NORMALIZE = {
     id: j.id, title: j.text, location: [j.categories?.location, j.workplaceType === 'remote' ? 'Remote' : ''].filter(Boolean).join(', '),
     url: j.hostedUrl, description: stripHtml(j.descriptionPlain || j.description) + (j.lists || []).map(l => ` ${l.text}: ${stripHtml(l.content)}`).join('')
   })),
-  ashby: (d, c) => (d.jobs || []).filter(j => j.isListed !== false).map(j => ({
+  ashby: (d, c) => (d.jobs || []).filter(j => j.isListed === true).map(j => ({
     id: j.id, title: j.title, location: [j.location, j.isRemote ? 'Remote' : ''].filter(Boolean).join(', '),
     url: j.jobUrl || j.applyUrl, description: stripHtml(j.descriptionPlain || j.descriptionHtml)
   })),
@@ -111,7 +111,8 @@ function boardFromUrl(raw) {
   if (h === 'jobs.lever.co' && seg[0]) return { ats: 'lever', id: seg[0] };
   if (h === 'jobs.ashbyhq.com' && seg[0]) return { ats: 'ashby', id: seg[0] };
   if ((h === 'jobs.smartrecruiters.com' || h === 'careers.smartrecruiters.com') && seg[0]) return { ats: 'smartrecruiters', id: seg[0] };
-  if (h === 'apply.workable.com' && seg[0] && seg[0] !== 'api') return { ats: 'workable', id: seg[0] };
+  // apply.workable.com/j/<code> is a job short link, not an account board, so it is not seeded.
+  if (h === 'apply.workable.com' && seg[0] && seg[0] !== 'api' && seg[0] !== 'j') return { ats: 'workable', id: seg[0] };
   return null;
 }
 
@@ -144,6 +145,8 @@ async function fetchAll({ cfg, keep, cardSkip, fetchImpl = fetch, companies = lo
   const perBoard = [];
   for (const c of companies) {
     const t = Date.now();
+    // Workable is disabled until its documented public endpoint is verified (see job_sources.js).
+    if (c.ats === 'workable') { perBoard.push({ company: c.name || c.id, ats: c.ats, skipped: 'disabled: verification pending' }); continue; }
     try {
       const res = await fetchImpl(ENDPOINT[c.ats](c.id), { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(20000) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

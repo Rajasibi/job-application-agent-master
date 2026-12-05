@@ -68,6 +68,24 @@
   <div class="tab active" data-tab="review" onclick="switchTab('review')">Needs you <span class="badge" id="pending-badge">0</span></div>
   <div class="tab" data-tab="all" onclick="switchTab('all')">All applications</div>
   <div class="tab" data-tab="find" onclick="switchTab('find'); loadDiscovery()">Find jobs</div>
+  <div class="tab" data-tab="matches" onclick="switchTab('matches'); loadMatches()">Job Matches</div>
+</div>
+
+<div class="panel" id="panel-matches">
+  <div class="card" style="margin-bottom:16px">
+    <strong>Job Matches</strong>
+    <p class="notes" style="max-width:none;margin:6px 0 10px">Jobs from permitted public sources, scored 0-100 against your resume profile (config/resume_profile.json). Your Google Sheet tab "Job Matches" is the main output: open the links there and apply yourself. The agent never applies.</p>
+    <button class="btn btn-go" onclick="runMatches()">▶ Run discovery now</button>
+    <span class="notes" id="matches-run-line"></span>
+  </div>
+  <div class="stats" id="matches-stats"></div>
+  <div class="card" style="margin-bottom:16px"><strong>Score distribution</strong><div id="matches-dist" class="notes" style="max-width:none;margin-top:6px"></div></div>
+  <div class="card" style="margin-bottom:16px"><strong>Discovered by source</strong><div id="matches-src" class="notes" style="max-width:none;margin-top:6px"></div></div>
+  <div class="card" style="margin-bottom:16px"><strong>Last run: errors and warnings</strong><div id="matches-warn" class="notes" style="max-width:none;margin-top:6px"></div></div>
+  <table>
+    <thead><tr><th>Score</th><th>Role</th><th>Company</th><th>Location</th><th>State</th><th>Sources</th><th>Why</th></tr></thead>
+    <tbody id="matches-rows"></tbody>
+  </table>
 </div>
 
 <div class="panel" id="panel-find">
@@ -94,7 +112,7 @@
   <div class="card" style="margin-bottom:16px">
     <strong>Paste a job</strong>
     <p class="notes" style="max-width:none;margin:6px 0 10px">Paste a Naukri, foundit, Indeed or company careers link. It goes through the normal pipeline:
-      duplicate check, fit score (70+), tailored CV and cover letter, then auto-apply (Naukri / foundit, 80+) or preparation for your review. For Indeed, also paste the job description.</p>
+      duplicate check, fit score (70+), tailored CV and cover letter, then preparation for your review. For Indeed, also paste the job description.</p>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;max-width:900px">
       <input id="pj-url" placeholder="Job link (https://…) *" style="grid-column:1 / span 2">
       <input id="pj-title" placeholder="Job title (optional)">
@@ -118,7 +136,6 @@
     <button class="btn btn-go" onclick="openNext(5)">↗ Open next 5 in my browser</button>
     <button class="btn btn-2" onclick="recheck('applied')">✔ Check which ones I applied to</button>
     <button class="btn btn-2" onclick="recheck('all')">↻ Re-check all open jobs</button>
-    <button class="btn btn-2" id="auto-pending-btn" onclick="autoApplyWaiting()" style="display:none"></button>
     <span class="notes" id="review-note" style="margin-left:8px">Apply in your own browser; the agent confirms "Applied" from Naukri / foundit itself (after each scheduled search, or with the check button). Same status + next action are in your Google Sheet.</span>
     <div class="hint" id="recheck-line" style="margin-top:6px"></div>
   </div>
@@ -343,11 +360,28 @@ async function recheck(which) {
   refreshStatus();
 }
 
-async function autoApplyWaiting() {
-  if (!confirm('Apply automatically to the waiting jobs that qualify (score 80+)? A browser window opens for each one, 20 s apart. If a check or unknown question appears, that job is left for you.')) return;
-  const r = await postJson('/auto-apply/pending');
-  alert(r.error || (r.queued ? `Applying to ${r.queued} job(s) now:\n${(r.jobs || []).join('\n')}` : 'No waiting jobs qualify for auto-apply.'));
-  refreshStatus();
+// ---- Job Matches (read-only view of setup/job_matches.json; applying is always manual) ----
+async function loadMatches() {
+  let s, m;
+  try { [s, m] = await Promise.all([fetch(`${HELPER}/matches/summary`).then(r => r.json()), fetch(`${HELPER}/matches`).then(r => r.json())]); } catch (_) { document.getElementById('matches-run-line').textContent = 'Helper not reachable.'; return; }
+  const last = s.lastRun || {};
+  const card = (l, v) => `<div class="card"><div class="label">${l}</div><div class="value">${v}</div></div>`;
+  document.getElementById('matches-stats').innerHTML = card('Discovered', s.totalDiscovered) + card('Active', s.active) + card('New (last run)', last.new || 0) + card('Updated', last.updated || 0) + card('Duplicates merged', last.duplicatesRemoved || 0) + card('Expired', s.expired);
+  document.getElementById('matches-dist').textContent = Object.entries(s.distribution || {}).map(([k, v]) => `${k}: ${v}`).join('  ·  ');
+  document.getElementById('matches-src').textContent = Object.entries(s.bySource || {}).map(([k, v]) => `${k}: ${v}`).join('  ·  ') || 'none yet';
+  const ex = (s.extension || {}).platforms || {};
+  document.getElementById('matches-src').innerHTML += '<div class="hint">Browser extension (user-assisted): ' + Object.entries(ex).map(([k, v]) => k + ' ' + v.captured + ' captured').join(', ') + '; pending ' + ((s.extension || {}).pending || 0) + '. Indeed, Foundit and Naukri are never fetched by the server.</div>';
+  const runs = s.runs || []; const lr = runs[runs.length - 1] || {};
+  document.getElementById('matches-warn').innerHTML = [...(lr.errors || []).map(e => `<div class="down">${esc(e)}</div>`), ...(lr.warnings || []).map(w => `<div class="hint">${esc(w)}</div>`)].join('') || 'none';
+  document.getElementById('matches-run-line').textContent = last.at ? `Last run: ${new Date(last.at).toLocaleString()}${s.running ? ' (running now)' : ''}` : 'No run yet.';
+  const rows = (m.jobs || []).filter(j => j.state !== 'EXPIRED').slice(0, 200);
+  document.getElementById('matches-rows').innerHTML = rows.length ? rows.map(j => `<tr><td>${j.score ?? '–'}</td><td><a href="${esc(j.url)}" target="_blank" rel="noopener">${esc(j.title)}</a></td><td>${esc(j.company)}</td><td>${esc(j.location)}</td><td>${esc(j.state)}</td><td>${esc((j.sources || []).join(', '))}</td><td class="notes">${esc(j.explanation || '')}</td></tr>`).join('') : '<tr><td colspan="7" class="empty">No jobs yet. Press "Run discovery now".</td></tr>';
+}
+async function runMatches() {
+  document.getElementById('matches-run-line').textContent = 'Running… this can take a few minutes.';
+  const r = await postJson('/discovery/run');
+  document.getElementById('matches-run-line').textContent = r.error ? r.error : `Done: ${r.new} new, ${r.updated} updated, ${r.duplicatesRemoved} duplicates merged, ${r.expired} expired.`;
+  loadMatches();
 }
 
 // Banner + policy line + schedule, from /discovery/status (polled every 5 s).
@@ -374,13 +408,7 @@ async function refreshStatus() {
     banner.textContent = `⚠ ${w.site || 'A site'} needs you: solve the ${w.kind} check in the open browser window (${w.task || 'agent'}). It continues by itself when the check is gone; waiting about ${mins} more min.`;
     banner.style.display = 'block';
   } else banner.style.display = 'none';
-  const a = d.auto_apply || {};
-  document.getElementById('policy-line').textContent = a.platforms && a.platforms.length
-    ? `Auto-apply is ON for ${a.platforms.join(' & ')} at score ${a.min_score}+ (one verified click, in a visible window). Scores 70-${a.min_score - 1}, Indeed and company-site forms wait for you.`
-    : 'Auto-apply is off: the agent prepares applications and you submit them.';
-  const btn = document.getElementById('auto-pending-btn');
-  btn.style.display = a.waiting_jobs_that_qualify ? 'inline-block' : 'none';
-  btn.textContent = a.running ? '⏳ Auto-applying…' : `⚡ Auto-apply ${a.waiting_jobs_that_qualify} waiting job(s) (80+)`;
+  document.getElementById('policy-line').textContent = 'The agent finds and scores jobs; you open the links and apply yourself. It never submits applications.';
   const rc = d.recheck || {};
   document.getElementById('recheck-line').textContent = rc.running
     ? `Re-check (${rc.running.which}) running: ${rc.running.done}/${rc.running.total} done ${JSON.stringify(rc.running.changed)}`

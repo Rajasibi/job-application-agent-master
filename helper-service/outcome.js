@@ -57,6 +57,8 @@ function outcomeFor(r, job) {
       if (kind === 'access_denied') return out('SECURITY_CHALLENGE', `${company ? 'The company site' : site} blocked automated access: open the job in your own browser and apply there`);
       return out('SECURITY_CHALLENGE', `${company ? 'The company site' : site} showed a ${CHALLENGE[kind] || 'security check'}: open the job in your own browser and apply (or Re-check while at the laptop to solve it in the agent's window)`);
     }
+    case 'QUOTA_REACHED':
+      return out('FAILED', `Nothing: ${site} daily apply quota reached — wait until tomorrow, then Re-check`);
     case 'FAILED':
       if (r.detail === 'CLOSED' || /closed|expired|no longer/i.test(note)) return out('FAILED', 'Nothing: the job is closed');
       return out('FAILED', `Retry, or open the job yourself (${String(note || 'unexpected error').slice(0, 100)})`);

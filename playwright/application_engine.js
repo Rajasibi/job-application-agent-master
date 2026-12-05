@@ -22,7 +22,7 @@
 const fs = require('fs');
 const path = require('path');
 const { spawn } = require('child_process');
-const { MODES, launch, detectChallenge, statusForChallenge, challengeNote } = require('./browser_modes');
+const { MODES, launch, profileDirFor, detectChallenge, statusForChallenge, challengeNote } = require('./browser_modes');
 const { recover } = require('./recovery');
 const { fillForm, statusFromReport, qwenMapper } = require('./agentic_form_filler');
 const { extractFields } = require('./form_schema');
@@ -43,8 +43,9 @@ function submissionDecision(policy, { platform, domain, handler }) {
   if (platform === 'indeed' || /(^|\.)indeed\./i.test(domain || '')) return 'manual';
   const byDomain = domain && policy.domains ? policy.domains[domain] : undefined;
   const setting = byDomain || (policy.platforms || {})[platform] || policy.default || 'manual';
-  if (setting !== 'auto') return 'manual';
-  return handler && typeof handler.finalSubmit === 'function' && handler.finalSubmitVerified === true ? 'auto' : 'manual';
+  // Automatic submission is permanently disabled (product constitution): the answer is always 'manual',
+  // whatever the policy file says. The user submits every application themselves.
+  return 'manual';
 }
 
 // Auto-apply for this job right now: policy says auto (with a verified handler) AND the fit score
@@ -160,12 +161,12 @@ async function run(opts) {
     let visibleContext = null; // check/auto: company-site forms open in the same visible browser
 
     if (!atsUrl) {
-      if (handler && handler.storageState && !fs.existsSync(handler.storageState)) {
+      const visible = mode === 'auto' || mode === 'check' || platform === 'indeed';
+      const hasPersistentProfile = visible && fs.existsSync(profileDirFor(platform));
+      if (handler && handler.storageState && !fs.existsSync(handler.storageState) && !hasPersistentProfile) {
         return result('LOGIN_REQUIRED', { detail: 'LOGIN', error: `No saved ${platform} login. Run setup\\LOGIN_ONCE.bat` });
       }
-      // auto: a visible window with the site's persistent profile (the headless check is blocked by
-      // these sites); prefill: headless as before.
-      const visible = mode === 'auto' || mode === 'check';
+      // Native platform checks use their persistent site profile; Indeed always stays visible.
       const { browser, context } = await launch(visible ? MODES.VISIBLE_REVIEW : MODES.NORMAL, { storageState: handler && handler.storageState, profile: visible ? platform : undefined });
       browsers.push(browser);
       visibleContext = visible ? context : null;
@@ -238,6 +239,9 @@ async function run(opts) {
           atsUrl = httpUrl(verdict.externalUrl);
           nativeNote = `${platform} sends you to the company site. `;
           break;
+        case 'QUOTA_REACHED':
+          await shot(page, 'quota');
+          return result('QUOTA_REACHED', { detail: 'QUOTA_REACHED', note: verdict.note || `${platform} daily apply limit reached. Try again tomorrow.` });
         case 'FORM': {
           // A native form the handler opened (e.g. an inline apply form): agentic filler, never submit.
           const formPage = verdict.page || page;

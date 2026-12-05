@@ -93,7 +93,10 @@ const sheets = require('./sheets_sync').createSheetsSync({
   sheetId: /your_google_sheets_id/i.test(sheetIdEnv) ? '' : sheetIdEnv,
   keyFile: path.resolve(ROOT, env('GOOGLE_SERVICE_ACCOUNT_FILE', 'config/google-service-account.json')),
   outboxPath: path.join(ROOT, 'setup', 'sheets_outbox.json'),
-  log
+  log,
+  threshold: () => settings().threshold,
+  // Your "My action" (Applied / Skip) in the Sheet's To Apply tab: same as the Dashboard buttons.
+  onUserAction: (id, status) => markApplication(id, status)
 });
 
 // ---------- discovery feeder ----------
@@ -118,6 +121,19 @@ const feeder = discovery.createFeeder({
   postScoreJob, isLogged: alreadyHandled, log, concurrency: pipelineConcurrency,
   onQueued: job => recordStage(job, 'DISCOVERED')
 });
+
+// You applied (APPLIED) or skipped (REJECTED) a job yourself: from the Dashboard buttons or your
+// "My action" in the Sheet. Only updates the log; nothing is submitted. Returns null for an unknown id.
+function markApplication(id, status, notes) {
+  if (!['APPLIED', 'REJECTED'].includes(status)) return null;
+  const rec = appLog.find(id);
+  if (!rec) return null;
+  const note = notes || (status === 'APPLIED' ? 'Submitted manually after review' : 'Skipped by user after review');
+  const next_action = status === 'APPLIED' ? 'Nothing: you confirmed you submitted it' : 'Nothing: you skipped it';
+  const updated = appLog.upsert({ job_url: rec.job_url, status, notes: note, next_action });
+  sheets.enqueue(updated);
+  return updated;
+}
 
 // Writes a pipeline stage for a job (forward-only, see application_log.canMove) and pushes it to the
 // Google Sheet right away. Returns the stored record.
@@ -422,7 +438,11 @@ function validUrl(u) {
 const engine = require(path.join(PW, 'application_engine.js'));
 const AUTO_HANDLERS = { naukri: 'naukri_apply.js', foundit: 'foundit_apply.js' };
 const AUTO_GAP_MS = 20 * 1000; // fixed pause between automatic applications (slow, observable)
+// Tracks platforms where the site returned a daily quota error; value is the Unix-ms resume time.
+const quotaPause = {};
 function wantsAutoApply(job) {
+  return false; // automatic submission is permanently disabled
+  // eslint-disable-next-line no-unreachable
   const file = AUTO_HANDLERS[job.source_platform];
   if (!file || job.external_apply_url) return false;
   try {
@@ -433,10 +453,10 @@ function wantsAutoApply(job) {
 
 // Which engine mode a job gets:
 //   auto   - only if the site's terms permit it and policy + score allow (currently never: manual)
-//   check  - Naukri / foundit: the visible browser with your profile finds out exactly what the job
+//   check - Naukri / foundit / Indeed: the visible browser with your profile finds out what the job
 //            needs (one-click ready, company form + missing fields, closed, already applied). Read-only.
 //   prefill- everything else (Indeed: Indeed Apply is never automated).
-const CHECK_PLATFORMS = ['naukri', 'foundit'];
+const CHECK_PLATFORMS = ['naukri', 'foundit', 'indeed'];
 function applyMode(job) {
   if (wantsAutoApply(job)) return 'auto';
   return CHECK_PLATFORMS.includes(job.source_platform) ? 'check' : 'prefill';
@@ -454,6 +474,11 @@ async function prepareApplication(job, { force = false } = {}) {
   const gate = appLog.canPrepare(job.job_url, platform, { force });
   if (!gate.ok) return { ...job, skipped: true, status: '', notes: gate.reason };
 
+  if (quotaPause[platform] && Date.now() < quotaPause[platform]) {
+    const until = new Date(quotaPause[platform]).toISOString().slice(0, 10);
+    return { ...job, skipped: true, status: '', notes: `${platform} daily apply quota reached; paused until ${until}` };
+  }
+
   const mode = applyMode(job);
   recordStage(job, 'APPLICATION_STARTED', { next_action: mode === 'prefill' ? 'Nothing yet: preparing the application' : `Nothing yet: checking the job on ${platform} in the agent's window` }, { restart: true });
   const args = mode === 'auto' ? [...applyArgs(job, 'auto'), '--score', String(job.score ?? job.fit_score)] : applyArgs(job, mode);
@@ -461,6 +486,10 @@ async function prepareApplication(job, { force = false } = {}) {
   const r = mode === 'prefill' ? await run() : await keeper.use(platform, run);
   if (mode !== 'prefill') {
     log(`${mode} ${job.company} - ${job.job_title} (${platform}): ${r.status || r.error}${r.detail ? ` [${r.detail}]` : ''}`);
+    if (r && r.status === 'QUOTA_REACHED') {
+      quotaPause[platform] = Date.now() + 24 * 60 * 60 * 1000;
+      log(`${platform} daily apply quota reached: pausing that platform for 24 h`);
+    }
     await new Promise(res => setTimeout(res, mode === 'auto' ? AUTO_GAP_MS : OUTCOME_PAUSE_MS));
   }
   const o = outcomeFor(r, job);
@@ -490,6 +519,9 @@ function toRecord(d) {
     region: d.region,
     location: d.location,
     fit_score: d.score ?? d.fit_score,
+    // The scorer's reasons ("Why it fits" / "Gaps" in the Sheet); kept from the SCORED stage on.
+    top_matches: Array.isArray(d.top_matches) && d.top_matches.length ? d.top_matches : undefined,
+    gaps: Array.isArray(d.gaps) && d.gaps.length ? d.gaps : undefined,
     cv_variant: d.cv_variant,
     cover_letter: d.cover_letter_path ? 'Yes' : (d.cover_letter || 'No'),
     status: d.status,
@@ -539,6 +571,8 @@ function qualifiesForAutoNow(rec) {
   return !appLog.FINAL.includes(rec.status) && rec.status !== 'REJECTED' && !!rec.cv_pdf && fs.existsSync(rec.cv_pdf) && wantsAutoApply(recordToJob(rec));
 }
 async function autoApplyPending() {
+  return { error: 'Automatic application submission is disabled. Open each job and apply yourself.', queued: 0 };
+  // eslint-disable-next-line no-unreachable
   if (autoPendingRunning) return { error: 'Already applying the waiting jobs.' };
   const list = appLog.load().applications.filter(qualifiesForAutoNow);
   if (!list.length) return { queued: 0 };
@@ -647,18 +681,59 @@ async function runEmailIntake({ trigger = 'timer' } = {}) {
   return entry;
 }
 
-// Reads public ATS job boards -> feeder.
+// Public ATS job boards now feed the Job Matches pipeline (discover -> score -> Sheet), NOT the legacy
+// application pipeline: hundreds of board jobs must not enter the CV/application flow.
 async function runAtsBoards({ trigger = 'timer' } = {}) {
   const companies = atsBoards.loadCompanies();
   if (!companies.length) return { skipped: 'no companies in config/companies.json' };
-  const { cfg, keep, cardSkip } = searchHelpers();
-  const { jobs, boards } = await atsBoards.fetchAll({ cfg, keep, cardSkip, companies, log });
-  const queued = jobs.length ? feeder.enqueue(jobs) : 0;
-  if (queued) updateKeepAwake();
-  const entry = discoveryStatus.record('boards', { mode: 'ATS', trigger, found: jobs.length, queued, stats: { companies: companies.length, boards } });
-  log(`ATS boards (${trigger}): ${companies.length} board(s) -> ${jobs.length} job(s), ${queued} new to the pipeline`);
-  return entry;
+  const run = await runJobMatches({ trigger });
+  discoveryStatus.record('boards', { mode: 'MATCHES', trigger, found: run.relevant || 0, queued: run.new || 0, stats: { companies: companies.length, sources: run.sources, errors: run.errors } });
+  return run;
 }
+
+// ---------- Job Matches (discovery -> match -> "Job Matches" tab) ----------
+// Independent of the application log: reads permitted public sources, scores against
+// config/resume_profile.json, writes setup/job_matches.json and the "Job Matches" Sheet tab.
+const matchesStore = require('./matches_store').createMatchesStore(path.join(ROOT, 'setup', 'job_matches.json'));
+const discoveryRun = require('./discovery_run');
+const extIntake = require('./extension_intake').createExtensionIntake();
+let matchesRunning = false;
+async function runJobMatches({ trigger = 'button' } = {}) {
+  if (matchesRunning) return { error: 'A discovery run is already in progress.' };
+  matchesRunning = true;
+  try {
+    let extraListings = [];
+    try {
+      if (mailIntake.configured()) {
+        const read = await mailIntake.readAlerts({});
+        extraListings = read.jobs.map(j => mailIntake.toPipelineJob(j, discovery.jobIdFor)).map(j => ({
+          source: 'email', boardKey: 'email', pollable: false, atsId: null, url: j.job_url, title: j.job_title, company: j.company, location: j.location,
+          description: j.description || '', jobType: '', postedDate: 'UNKNOWN', salaryText: ''
+        }));
+      }
+    } catch (e) { log(`job matches: email alerts skipped (${e.message})`); }
+    const pend = extIntake.pending();
+    extraListings = extraListings.concat(pend.listings);
+    const run = await discoveryRun.runDiscovery({ companies: atsBoards.loadCompanies(), store: matchesStore, sheets, extraListings, log });
+    extIntake.markProcessed(pend.ids);
+    return { trigger, ...run };
+  } finally { matchesRunning = false; }
+}
+
+// Jobs captured by the browser extension: score, dedupe and sync only those (no board polling, so expiry is untouched).
+let ingestTimer = null;
+async function runExtensionIngest() {
+  if (matchesRunning) { scheduleIngest(60000); return { deferred: true }; }
+  const pend = extIntake.pending();
+  if (!pend.ids.length) return { ingested: 0 };
+  matchesRunning = true;
+  try {
+    const run = await discoveryRun.runDiscovery({ companies: [], store: matchesStore, sheets, extraListings: pend.listings, enableRemotive: false, log });
+    extIntake.markProcessed(pend.ids);
+    return { ingested: pend.ids.length, new: run.new, updated: run.updated, duplicatesRemoved: run.duplicatesRemoved };
+  } catch (e) { log('extension ingest failed: ' + e.message); return { error: e.message }; } finally { matchesRunning = false; }
+}
+function scheduleIngest(ms = 15000) { if (ingestTimer) return; ingestTimer = setTimeout(() => { ingestTimer = null; runExtensionIngest().catch(() => {}); }, ms); }
 
 // ---------- recovery (parked checkpoints) ----------
 const ATTENDED_FILE = path.join(ROOT, 'setup', 'attended.json');
@@ -715,7 +790,9 @@ const SCHEDULE_STATE = path.join(ROOT, 'setup', 'schedule_state.json');
 let scheduleRunning = false;
 function scheduleConfig() {
   const s = searchConfig().schedule || {};
-  return { times: Array.isArray(s.visibleSearch) ? s.visibleSearch : [], platforms: (s.platforms || []).filter(p => VISIBLE_SEARCH.includes(p)) };
+  // Scheduled visible searches are disabled by design: Naukri, Indeed and Foundit are collected only via the browser extension.
+  // platforms is forced empty so no config edit can bring back a scheduled or catch-up visible search (manual buttons still work).
+  return { times: Array.isArray(s.visibleSearch) ? s.visibleSearch : [], platforms: [] };
 }
 function readScheduleState() {
   try { return JSON.parse(fs.readFileSync(SCHEDULE_STATE, 'utf8')); } catch (_) { return {}; }
@@ -777,7 +854,7 @@ function send(res, status, payload, origin) {
   if (origin) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Extension-Token');
   }
   res.end(JSON.stringify(payload));
 }
@@ -830,6 +907,13 @@ const routes = {
   }),
   'POST /auto-apply/pending': async () => autoApplyPending(),
   'GET /browsers': async () => keeper.status(),
+  'POST /discovery/run': async () => runJobMatches({ trigger: 'button' }),
+  'GET /matches/summary': async () => ({ ...discoveryRun.summaryOf(matchesStore.load(), require('./match_score').loadScoringConfig()), running: matchesRunning, extension: extIntake.status(), runs: matchesStore.load().runs.slice(-5) }),
+  'GET /matches': async () => {
+    const cfg = require('./match_score').loadScoringConfig();
+    const st = require('./job_state');
+    return { jobs: matchesStore.load().records.map(r => ({ id: r.id, state: st.effectiveState(r, cfg), score: r.score?.score ?? null, title: r.title, company: r.company, location: r.location, url: r.primaryUrl, sources: r.sources.map(s => s.source), postedDate: r.postedDate, discoveredAt: r.discoveredAt, explanation: r.score?.explanation })).sort((a, b) => (b.score ?? -1) - (a.score ?? -1)) };
+  },
   'POST /intake/email': async () => runEmailIntake({ trigger: 'button' }),
   'POST /intake/boards': async () => runAtsBoards({ trigger: 'button' }),
   'GET /intake/status': async () => ({ email: { configured: mailIntake.configured() }, boards: { companies: atsBoards.loadCompanies().length } }),
@@ -848,11 +932,20 @@ const routes = {
 
 async function handle(req, res) {
   const origin = req.headers.origin;
-  if (origin && !ALLOWED_ORIGINS.has(origin)) return send(res, 403, { error: 'Origin not allowed' });
+  const { pathname } = new URL(req.url, `http://127.0.0.1:${PORT}`);
+  // Browser-extension routes: the extension origin is accepted only for /extension/* and every call still needs the local token.
+  const extRoute = pathname.startsWith('/extension/') && /^chrome-extension:\/\/[a-p]{32}$/.test(origin || '');
+  if (origin && !ALLOWED_ORIGINS.has(origin) && !extRoute) return send(res, 403, { error: 'Origin not allowed' });
   if (req.method === 'OPTIONS') return send(res, 204, {}, origin);
 
-  const { pathname } = new URL(req.url, `http://127.0.0.1:${PORT}`);
   try {
+    if (pathname.startsWith('/extension/')) {
+      const r = await extIntake.handleRequest({
+        method: req.method, pathname, query: new URL(req.url, `http://127.0.0.1:${PORT}`).searchParams, token: req.headers['x-extension-token'], readBody: () => readBody(req), onAccepted: () => scheduleIngest(),
+        extra: { nextQueries: (p, max) => require('./extension_queries').nextQueries(p, max), knownUrls: p => matchesStore.load().records.flatMap(r => (r.sources || []).filter(s => s.source === p).map(s => s.url)) }
+      });
+      return send(res, r.status, r.payload, origin);
+    }
     const key = `${req.method} ${pathname}`;
     if (routes[key]) {
       const body = req.method === 'POST' ? await readBody(req) : {};
@@ -924,12 +1017,8 @@ async function handle(req, res) {
     if (req.method === 'POST' && m) {
       const body = await readBody(req);
       if (!['APPLIED', 'REJECTED'].includes(body.status)) return send(res, 400, { error: 'status must be APPLIED or REJECTED' }, origin);
-      const rec = appLog.find(m[1]);
-      if (!rec) return send(res, 404, { error: 'Application not found' }, origin);
-      const notes = body.notes || (body.status === 'APPLIED' ? 'Submitted manually after review' : 'Skipped by user after review');
-      const next_action = body.status === 'APPLIED' ? 'Nothing: you confirmed you submitted it' : 'Nothing: you skipped it';
-      const updated = appLog.upsert({ job_url: rec.job_url, status: body.status, notes, next_action });
-      sheets.enqueue(updated);
+      const updated = markApplication(m[1], body.status, body.notes);
+      if (!updated) return send(res, 404, { error: 'Application not found' }, origin);
       return send(res, 200, { record: updated }, origin);
     }
 
@@ -956,6 +1045,8 @@ server.listen(PORT, '127.0.0.1', () => {
     const orphans = appLog.load().applications.filter(a => a.status === 'DISCOVERED' && a.description).map(recordToJob);
     if (orphans.length) log(`re-queued ${feeder.enqueue(orphans)} discovered job(s) that were waiting when the helper stopped`);
   }
+  // Fill "To Apply" / "All Jobs" from the whole log (rows are upserted by Job URL, so repeating is safe).
+  for (const r of appLog.load().applications) sheets.enqueue(r);
   sheets.start();
   updateKeepAwake();
   setInterval(updateKeepAwake, 30 * 1000).unref();

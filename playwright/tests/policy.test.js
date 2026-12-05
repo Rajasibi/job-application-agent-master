@@ -15,11 +15,11 @@ test('default policy file is manual everywhere', () => {
   assert.deepEqual(p.domains, {});
 });
 
-test('manual unless allowlisted AND a verified handler exists', () => {
+test('always manual: automatic submission is permanently disabled', () => {
   const auto = { default: 'manual', platforms: { naukri: 'auto' }, domains: {} };
   assert.equal(submissionDecision(auto, { platform: 'naukri', handler: null }), 'manual', 'no handler');
   assert.equal(submissionDecision(auto, { platform: 'naukri', handler: { finalSubmit: async () => {} } }), 'manual', 'handler not verified');
-  assert.equal(submissionDecision(auto, { platform: 'naukri', handler: verified }), 'auto');
+  assert.equal(submissionDecision(auto, { platform: 'naukri', handler: verified }), 'manual', 'automatic submission is permanently disabled');
   assert.equal(submissionDecision({ default: 'manual', platforms: {}, domains: {} }, { platform: 'foundit', handler: verified }), 'manual');
 });
 

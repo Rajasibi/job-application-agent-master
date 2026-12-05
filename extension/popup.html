@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Job Agent Capture</title>
+<style>
+  body { font: 13px system-ui, sans-serif; width: 340px; margin: 12px; color: #1c1c1c; }
+  h1 { font-size: 15px; margin: 0 0 8px; }
+  label, select, input[type=text], button { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; }
+  .row { display: flex; gap: 6px; } .row button { margin: 6px 0; }
+  .ack { font-size: 12px; background: #fff8e1; padding: 6px; border-radius: 4px; }
+  .ack label { display: flex; gap: 6px; align-items: flex-start; }
+  #status { font-weight: 600; } .err { color: #b00020; } .ok { color: #0a7a2f; } .hint { color: #555; font-size: 12px; }
+</style></head><body>
+<h1>Job Agent Capture</h1>
+<div class="hint">Saves job pages you open, or press AUTO-SEARCH to run your resume keyword searches in a background tab. Never applies, never reads passwords or cookies.</div>
+<label>Platform <select id="platform"><option value="naukri">Naukri</option><option value="indeed">Indeed</option><option value="foundit">Foundit</option></select></label>
+<div id="modeline" class="hint"></div>
+<div class="ack"><label><input type="checkbox" id="ack"> <span id="acktext"></span></label></div>
+<label>Helper token (from setup/extension_token.txt) <input type="text" id="token" placeholder="paste once"></label>
+<button id="auto" style="background:#e8f0fe;font-weight:600">AUTO-SEARCH (resume keywords)</button>
+<div class="row"><button id="start">START</button><button id="pause">PAUSE</button><button id="stop">STOP</button></div>
+<button id="now">Capture this page now</button>
+<div>Status: <span id="status"></span> &middot; captured this session: <span id="count">0</span></div>
+<div id="autoline" class="hint"></div>
+<div id="msg" class="hint"></div>
+<details><summary>Details (send me this if something fails)</summary><button id="copy">Copy details</button><pre id="log" style="white-space:pre-wrap;word-break:break-all;font-size:11px;max-height:160px;overflow:auto"></pre></details>
+<script src="popup.js"></script>
+</body></html>

@@ -60,8 +60,9 @@ const handler = {
     return { state: 'READY_ONE_CLICK', note: 'foundit applies in one click with your profile. Open Review & submit and click Apply yourself.' };
   },
 
-  finalSubmitVerified: true,
+  finalSubmitVerified: false, // automatic submission is permanently disabled
   async finalSubmit({ page, trusted, url }) {
+    throw new Error('Automatic application submission is disabled. Open the job and apply yourself.');
     await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 30000 });
     await page.waitForTimeout(3000);
     let ch = await detectChallenge(page);

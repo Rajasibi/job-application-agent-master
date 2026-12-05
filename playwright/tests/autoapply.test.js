@@ -1,5 +1,5 @@
-// Auto-apply (policy auto + score >= autoMinScore): exactly one verified click in the visible window,
-// never on Indeed or company-site forms, never guessed answers; human-in-the-loop pause/resume;
+// Automatic submission is permanently disabled: whatever the policy or score, the agent never clicks Apply/Submit.
+// Also: human-in-the-loop pause/resume;
 // persistent browser profiles. Local fixtures only. Every Apply click is counted via /__submitted.
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -31,21 +31,28 @@ const auto = extra => ({
 });
 const clicks = async fn => { const before = srv.hits.submitted; const r = await fn(); return { r, n: srv.hits.submitted - before }; };
 
-test('policy: auto needs allowlist + verified handler + score >= autoMinScore; Indeed never', () => {
-  assert.equal(autoApplyAllowed(AUTO, { platform: 'naukri', handler: naukri, score: 85 }), true);
-  assert.equal(autoApplyAllowed(AUTO, { platform: 'naukri', handler: naukri, score: 79 }), false, 'below 80 waits for review');
-  assert.equal(autoApplyAllowed(AUTO, { platform: 'naukri', handler: { ...naukri, finalSubmitVerified: false }, score: 95 }), false, 'unverified handler');
-  assert.equal(autoApplyAllowed({ ...AUTO, platforms: { naukri: 'manual' } }, { platform: 'naukri', handler: naukri, score: 95 }), false, 'policy manual');
-  assert.equal(autoApplyAllowed(AUTO, { platform: 'indeed', handler: { finalSubmit: async () => {}, finalSubmitVerified: true }, score: 99 }), false, 'Indeed never');
+test('automatic submission is permanently disabled: no policy, handler or score can enable it', () => {
+  for (const score of [79, 85, 99, 100]) {
+    assert.equal(autoApplyAllowed(AUTO, { platform: 'naukri', handler: naukri, score }), false);
+    assert.equal(autoApplyAllowed(AUTO, { platform: 'foundit', handler: { finalSubmit: async () => {}, finalSubmitVerified: true }, score }), false);
+  }
+  assert.equal(submissionDecision(AUTO, { platform: 'naukri', handler: { finalSubmit: async () => {}, finalSubmitVerified: true } }), 'manual');
+  assert.equal(submissionDecision({ default: 'auto', platforms: {}, domains: {} }, { platform: 'external', handler: naukri }), 'manual');
   assert.equal(submissionDecision(AUTO, { platform: 'indeed', domain: 'in.indeed.com', handler: indeed }), 'manual');
+  assert.notEqual(naukri.finalSubmitVerified, true);
+  assert.notEqual(require('../foundit_apply').handler.finalSubmitVerified, true);
 });
 
-test('score 85, one-click Apply confirms -> APPLIED with exactly one click', async () => {
+test('the legacy finalSubmit handlers refuse to run', async () => {
+  await assert.rejects(naukri.finalSubmit({ page: null }), /disabled/);
+  await assert.rejects(require('../foundit_apply').handler.finalSubmit({ page: null, url: 'https://x' }), /disabled/);
+});
+
+test('mode "auto" with an auto policy and score 85 -> nothing is clicked, job waits for you', async () => {
   const { r, n } = await clicks(() => run(auto({ url: `${srv.base}/naukri_auto.html` })));
-  assert.equal(r.status, 'APPLIED', JSON.stringify(r));
-  assert.equal(r.submission, 'auto');
-  assert.equal(n, 1, 'Apply clicked exactly once');
-  assert.match(r.note, /Applied automatically/);
+  assert.notEqual(r.status, 'APPLIED', JSON.stringify(r));
+  assert.equal(r.status, 'AWAITING_MANUAL_SUBMIT');
+  assert.equal(n, 0, 'no Apply click');
 });
 
 test('score 75 -> not clicked, waits for review', async () => {
@@ -58,26 +65,6 @@ test('prefill mode never clicks, even with an auto policy and a high score', asy
   const { r, n } = await clicks(() => run(auto({ mode: 'prefill', url: `${srv.base}/naukri_auto.html`, score: 99 })));
   assert.equal(r.status, 'AWAITING_MANUAL_SUBMIT');
   assert.equal(n, 0);
-});
-
-test('no confirmation -> NEEDS_HUMAN_INPUT, never a second click', async () => {
-  const { r, n } = await clicks(() => run(auto({ url: `${srv.base}/naukri_noconfirm.html` })));
-  assert.equal(r.status, 'NEEDS_HUMAN_INPUT');
-  assert.match(r.note, /no confirmation/);
-  assert.equal(n, 1, 'clicked once, not retried');
-});
-
-test('recruiter questions with trusted answers (notice, Python years, relocation) are answered -> APPLIED', async () => {
-  const { r, n } = await clicks(() => run(auto({ url: `${srv.base}/naukri_questions.html` })));
-  assert.equal(r.status, 'APPLIED', JSON.stringify(r));
-  assert.match(r.note, /Answered 3 recruiter question/);
-  assert.equal(n, 1);
-});
-
-test('a recruiter question without a trusted answer stops -> NEEDS_HUMAN_INPUT, nothing guessed', async () => {
-  const { r } = await clicks(() => run(auto({ url: `${srv.base}/naukri_questions.html?unknown=1` })));
-  assert.equal(r.status, 'NEEDS_HUMAN_INPUT');
-  assert.ok(r.needs_input.some(q => /why do you want to join/i.test(q)), JSON.stringify(r.needs_input));
 });
 
 test('"Apply on company site" in auto mode -> company form filled, its Submit never clicked', async () => {
@@ -101,29 +88,38 @@ test('CAPTCHA / Access Denied in auto mode -> SECURITY_CHALLENGE (after the shor
   assert.equal(waitingStatus(), null, 'the "waiting for you" signal is cleared afterwards');
 });
 
-test('human-in-the-loop: a check that YOU clear in the window -> the run resumes and applies', async () => {
+test('human-in-the-loop: a check that YOU clear in the window -> the run resumes but still never applies', async () => {
   process.env.JOB_AGENT_HUMAN_WAIT_MS = '10000';
   process.env.JOB_AGENT_FORCE_ATTENDED = '1'; // simulate you at the laptop
   try {
     const { r, n } = await clicks(() => run(auto({ url: `${srv.base}/challenge_clears.html` })));
-    assert.equal(r.status, 'APPLIED', JSON.stringify(r));
-    assert.equal(n, 1);
+    assert.equal(r.status, 'AWAITING_MANUAL_SUBMIT', JSON.stringify(r));
+    assert.equal(n, 0);
   } finally { process.env.JOB_AGENT_HUMAN_WAIT_MS = '400'; delete process.env.JOB_AGENT_FORCE_ATTENDED; }
 });
 
-test('persistent profile: storage survives a relaunch; the saved login is imported once', async () => {
-  const state = path.join(tmp, 'site_auth.json');
-  fs.writeFileSync(state, JSON.stringify({ cookies: [{ name: 'session', value: 'ok', domain: '127.0.0.1', path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] }));
-  let { browser, context } = await launch(MODES.VISIBLE_REVIEW, { profile: 'testsite', storageState: state });
-  assert.equal(browser.persistent, true);
-  let page = await context.newPage();
-  await page.goto(`${srv.base}/naukri_auto.html`);
-  await page.evaluate(() => localStorage.setItem('kept', 'yes'));
-  assert.ok((await context.cookies()).some(c => c.name === 'session'), 'saved login imported');
-  await browser.close();
-  ({ browser, context } = await launch(MODES.VISIBLE_REVIEW, { profile: 'testsite', storageState: state }));
-  page = await context.newPage();
-  await page.goto(`${srv.base}/naukri_auto.html`);
-  assert.equal(await page.evaluate(() => localStorage.getItem('kept')), 'yes', 'profile storage persisted');
-  await browser.close();
+test('persistent profile reuses cookies and local storage after relaunch', async () => {
+  const cookie = { name: 'session', value: 'ok', url: srv.base, expires: Math.floor(Date.now() / 1000) + 3600 };
+  let opened = await launch(MODES.VISIBLE_REVIEW, { profile: 'testsite' });
+  try {
+    assert.equal(opened.browser.persistent, true);
+    assert.equal(opened.browser.profileDir, path.join(process.env.JOB_AGENT_PROFILE_DIR, 'testsite'));
+    const page = await opened.context.newPage();
+    await page.goto(`${srv.base}/naukri_auto.html`);
+    await page.evaluate(() => localStorage.setItem('kept', 'yes'));
+    await opened.context.addCookies([cookie]);
+    assert.ok((await opened.context.cookies()).some(c => c.name === 'session'), 'cookie stored in profile');
+  } finally {
+    await opened.browser.close();
+  }
+
+  opened = await launch(MODES.VISIBLE_REVIEW, { profile: 'testsite' });
+  try {
+    const page = await opened.context.newPage();
+    await page.goto(`${srv.base}/naukri_auto.html`);
+    assert.equal(await page.evaluate(() => localStorage.getItem('kept')), 'yes', 'profile storage persisted');
+    assert.ok((await opened.context.cookies()).some(c => c.name === 'session'), 'profile cookie persisted');
+  } finally {
+    await opened.browser.close();
+  }
 });

@@ -1,5 +1,5 @@
 {
-  "_note": "Public ATS job boards to read (greenhouse | lever | ashby | smartrecruiters | workable). Add { \"name\", \"ats\", \"id\" }; set \"enabled\": false to pause one.",
+  "_note": "Public ATS job boards to read (greenhouse | lever | ashby | smartrecruiters). Add { \"name\", \"ats\", \"id\" }; set \"enabled\": false to pause one. Workable entries are skipped (disabled until its documented endpoint is verified). Only add ids you have confirmed exist.",
   "companies": [
     {
       "name": "Quantumloop Ai",
@@ -14,10 +14,310 @@
       "added_from": "your application log"
     },
     {
-      "name": "Quantumloop Ai",
-      "ats": "workable",
-      "id": "j",
-      "added_from": "your application log"
+      "name": "Anthropic",
+      "ats": "greenhouse",
+      "id": "anthropic",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Databricks",
+      "ats": "greenhouse",
+      "id": "databricks",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Scale AI",
+      "ats": "greenhouse",
+      "id": "scaleai",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Stripe",
+      "ats": "greenhouse",
+      "id": "stripe",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Airbnb",
+      "ats": "greenhouse",
+      "id": "airbnb",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Coinbase",
+      "ats": "greenhouse",
+      "id": "coinbase",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Figma",
+      "ats": "greenhouse",
+      "id": "figma",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Datadog",
+      "ats": "greenhouse",
+      "id": "datadog",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Cloudflare",
+      "ats": "greenhouse",
+      "id": "cloudflare",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Mongodb",
+      "ats": "greenhouse",
+      "id": "mongodb",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Elastic",
+      "ats": "greenhouse",
+      "id": "elastic",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Gitlab",
+      "ats": "greenhouse",
+      "id": "gitlab",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Twilio",
+      "ats": "greenhouse",
+      "id": "twilio",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Okta",
+      "ats": "greenhouse",
+      "id": "okta",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Samsara",
+      "ats": "greenhouse",
+      "id": "samsara",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Pinterest",
+      "ats": "greenhouse",
+      "id": "pinterest",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Reddit",
+      "ats": "greenhouse",
+      "id": "reddit",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Discord",
+      "ats": "greenhouse",
+      "id": "discord",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Instacart",
+      "ats": "greenhouse",
+      "id": "instacart",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Lyft",
+      "ats": "greenhouse",
+      "id": "lyft",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Brex",
+      "ats": "greenhouse",
+      "id": "brex",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Asana",
+      "ats": "greenhouse",
+      "id": "asana",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Dropbox",
+      "ats": "greenhouse",
+      "id": "dropbox",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Duolingo",
+      "ats": "greenhouse",
+      "id": "duolingo",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Razorpay",
+      "ats": "greenhouse",
+      "id": "razorpaysoftwareprivatelimited",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Zscaler",
+      "ats": "greenhouse",
+      "id": "zscaler",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Vercel",
+      "ats": "greenhouse",
+      "id": "vercel",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Together AI",
+      "ats": "greenhouse",
+      "id": "togetherai",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "xAI",
+      "ats": "greenhouse",
+      "id": "xai",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Verkada",
+      "ats": "greenhouse",
+      "id": "verkada",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Palantir",
+      "ats": "lever",
+      "id": "palantir",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Spotify",
+      "ats": "lever",
+      "id": "spotify",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Meesho",
+      "ats": "lever",
+      "id": "meesho",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Zeta",
+      "ats": "lever",
+      "id": "zeta",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "OpenAI",
+      "ats": "ashby",
+      "id": "openai",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Cohere",
+      "ats": "ashby",
+      "id": "cohere",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Perplexity",
+      "ats": "ashby",
+      "id": "perplexity",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "ElevenLabs",
+      "ats": "ashby",
+      "id": "elevenlabs",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Notion",
+      "ats": "ashby",
+      "id": "notion",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Ramp",
+      "ats": "ashby",
+      "id": "ramp",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Linear",
+      "ats": "ashby",
+      "id": "linear",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Harvey",
+      "ats": "ashby",
+      "id": "harvey",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "LangChain",
+      "ats": "ashby",
+      "id": "langchain",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Replit",
+      "ats": "ashby",
+      "id": "replit",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Modal",
+      "ats": "ashby",
+      "id": "modal",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Deepgram",
+      "ats": "ashby",
+      "id": "deepgram",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Sarvam",
+      "ats": "ashby",
+      "id": "sarvam",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Supabase",
+      "ats": "ashby",
+      "id": "supabase",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Vanta",
+      "ats": "ashby",
+      "id": "vanta",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "ServiceNow",
+      "ats": "smartrecruiters",
+      "id": "ServiceNow",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
+    },
+    {
+      "name": "Ubisoft",
+      "ats": "smartrecruiters",
+      "id": "Ubisoft2",
+      "added_from": "verified by anonymous public GET on 2026-11-29"
     }
   ]
 }

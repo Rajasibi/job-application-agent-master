@@ -4,6 +4,9 @@
   "description": "Local job application agent: n8n + Ollama + Playwright (review mode)",
   "scripts": {
     "helper": "node helper-service/server.js",
+    "discover": "node helper-service/discovery_run.js",
+    "discover:no-sheets": "node helper-service/discovery_run.js --no-sheets",
+    "test": "node --test playwright/tests",
     "test:scorer": "node setup/test_scorer.js",
     "log:stats": "node playwright/application_log.js stats"
   },

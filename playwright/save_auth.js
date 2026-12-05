@@ -1,13 +1,11 @@
-// One-time login saver. Opens a visible browser, you log in, press Enter here,
-// and the session is saved to playwright/<platform>_auth.json for the apply scripts.
+// One-time login setup using the persistent profile shared with the agent.
+// Close the browser after logging in; cookies, local storage and IndexedDB remain in the profile.
 //
-// Usage: node playwright/save_auth.js naukri|indeed|foundit   (also: linkedin|wttj)
-// You type your password into the site itself; this script never sees or stores it,
-// only the resulting session cookies.
+// Usage: node playwright/save_auth.js naukri|indeed|foundit (also: linkedin|wttj)
 
+const fs = require('fs');
 const { chromium } = require('playwright');
 const path = require('path');
-const readline = require('readline');
 
 const LOGIN_URLS = {
   naukri: 'https://www.naukri.com/nlogin/login',
@@ -17,72 +15,35 @@ const LOGIN_URLS = {
   wttj: 'https://www.welcometothejungle.com/en/signin'
 };
 
-// --auto login detection, run inside the site's own page (a fetch, not a navigation,
-// so it never interrupts the user while they type).
-const AUTO_CHECKS = {
-  foundit: page => page.evaluate(async () => {
-    const r = await fetch('/middleware/profile/validateUserProfile', { headers: { Accept: 'application/json' } });
-    if (!r.ok) return false;
-    const j = await r.json().catch(() => null);
-    // Logged out it returns {error, message}; logged in, a profile object.
-    return !!j && typeof j === 'object' && !j.error && Object.keys(j).some(k => k !== 'message');
-  })
-};
-
 (async () => {
   const platform = String(process.argv[2] || '').toLowerCase();
   if (!LOGIN_URLS[platform]) {
-    console.error(`Usage: node save_auth.js ${Object.keys(LOGIN_URLS).join('|')}`);
-    process.exit(1);
+    throw new Error(`Usage: node save_auth.js ${Object.keys(LOGIN_URLS).join('|')}`);
   }
-  const authPath = path.join(__dirname, `${platform}_auth.json`);
 
+  const profileRoot = process.env.JOB_AGENT_PROFILE_DIR || path.join(__dirname, '..', 'setup', 'profiles');
+  const profileDir = path.join(profileRoot, platform);
+  fs.mkdirSync(profileDir, { recursive: true });
   console.log(`\n=== ${platform.toUpperCase()} login ===`);
-  console.log('1. Log in inside the browser window that opens');
-  if (platform === 'foundit') {
-    console.log('   Use "Email ID / Phone Number" with OTP or password.');
-    console.log('   Do NOT use the Google button; Google blocks sign-in in automated browser windows.');
+  console.log('Log in manually in the browser window and solve any security checks yourself.');
+  console.log(`The agent will reuse this profile: ${profileDir}`);
+  console.log('When you are signed in, close the browser window to continue.\n');
+
+  let context;
+  try {
+    context = await chromium.launchPersistentContext(profileDir, {
+      headless: false,
+      viewport: { width: 1366, height: 900 },
+      ...(process.env.JOB_AGENT_CHROMIUM_PATH ? { executablePath: process.env.JOB_AGENT_CHROMIUM_PATH } : {})
+    });
+    const page = context.pages()[0] || await context.newPage();
+    await page.goto(LOGIN_URLS[platform], { waitUntil: 'domcontentloaded' });
+    await new Promise(resolve => context.once('close', resolve));
+    console.log(`Browser closed. Persistent profile retained at ${profileDir}`);
+  } finally {
+    if (context) await context.close().catch(() => {});
   }
-  console.log('2. Wait until the site shows you logged in (your name or profile icon at the top)');
-  console.log('3. Only then come back here and press Enter. Keep the browser open until this window says "Saved".');
-  console.log('   (Type "skip" instead to skip this site.)\n');
-
-  const browser = await chromium.launch({ headless: false });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
-  const page = await context.newPage();
-  await page.goto(LOGIN_URLS[platform]).catch(() => {});
-
-  if (process.argv.includes('--auto')) {
-    // No Enter needed: poll the site's own login check and save as soon as it succeeds.
-    const loggedIn = AUTO_CHECKS[platform];
-    if (!loggedIn) { console.error(`--auto is not supported for ${platform}`); await browser.close(); process.exit(1); }
-    const deadline = Date.now() + 10 * 60 * 1000;
-    console.log('Waiting for you to log in (auto-saves when done; 10 min limit)...');
-    while (Date.now() < deadline) {
-      await new Promise(r => setTimeout(r, 5000));
-      if (!browser.isConnected()) { console.log('Browser was closed before login. Nothing saved.'); process.exit(1); }
-      const pages = context.pages().filter(p => /foundit\.in/.test(p.url()));
-      if (pages.length && await loggedIn(pages[pages.length - 1]).catch(() => false)) {
-        await new Promise(r => setTimeout(r, 3000)); // let the site finish setting its cookies
-        await context.storageState({ path: authPath });
-        console.log(`Saved: ${authPath}`);
-        await browser.close();
-        return;
-      }
-    }
-    console.log('Login not detected within 10 minutes. Nothing saved; run this again.');
-    await browser.close();
-    process.exit(1);
-  }
-
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const answer = await new Promise(resolve => rl.question('Press Enter when logged in... ', a => { rl.close(); resolve(a); }));
-
-  if (/^skip$/i.test(answer.trim())) {
-    console.log(`Skipped ${platform}.`);
-  } else {
-    await context.storageState({ path: authPath });
-    console.log(`Saved: ${authPath}  (re-run if the site logs you out)`);
-  }
-  await browser.close();
-})();
+})().catch(error => {
+  console.error(`Login setup failed: ${error.message}`);
+  process.exitCode = 1;
+});

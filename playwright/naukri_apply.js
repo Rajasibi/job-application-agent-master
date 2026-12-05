@@ -15,6 +15,7 @@ const handler = {
   async inspect({ page, context }) {
     const seen = sel => page.locator(sel).first().isVisible({ timeout: 2000 }).catch(() => false);
     if (await seen('text=/Login to apply|Register to apply|Login to view/i')) return { state: 'LOGIN_REQUIRED', note: 'Naukri session expired. Run setup\\LOGIN_ONCE.bat' };
+    if (await seen('text=/daily (apply|application) limit|quota (exceeded|reached)|maximum applications for today|apply limit reached/i')) return { state: 'QUOTA_REACHED', note: 'Naukri daily apply quota reached. Wait until tomorrow, then Re-check.' };
     if (await seen('button:has-text("Applied"), #already-applied')) return { state: 'ALREADY_APPLIED', note: 'Already applied on Naukri.' };
     if (await seen('text=/no longer (available|accepting)|job has expired|this job is closed/i')) return { state: 'CLOSED' };
     const companySite = page.locator('button:has-text("Apply on company site"), #company-site-button, a:has-text("Apply on company site")').first();
@@ -28,8 +29,9 @@ const handler = {
   // Clicks Naukri's own Apply once, then waits for Naukri to confirm. If Naukri asks recruiter
   // questions, only questions with a trusted answer (profile / skills table) are answered; any
   // other question stops the run for you. Never clicks twice.
-  finalSubmitVerified: true,
+  finalSubmitVerified: false, // automatic submission is permanently disabled
   async finalSubmit({ page, trusted }) {
+    throw new Error('Automatic application submission is disabled. Open the job and apply yourself.');
     const button = page.locator('button#apply-button').first();
     const fallback = page.locator('button').filter({ hasText: /^\s*apply\s*$/i }).first();
     const target = (await button.isVisible({ timeout: 1500 }).catch(() => false)) ? button : fallback;

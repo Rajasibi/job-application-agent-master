@@ -23,6 +23,10 @@ Think of it as five helpers working for you on your own laptop.
    - Check every answer, fill in anything the agent flagged under "Needs answers", and click Submit on the website yourself.
    - Back in the dashboard, click **Mark submitted**, or **Skip** if you changed your mind.
 
+## Site sign-in
+
+Run `setup\LOGIN_ONCE.bat indeed` to set up Indeed only, or run `setup\LOGIN_ONCE.bat` to set up all three supported sites. Log in manually in each browser window and solve any CAPTCHA or other security check yourself. Close that browser window once signed in; the next site then opens. The login browser and agent use the same persistent profile under `setup\profiles\<site>`, which retains cookies and browser storage between runs. Close the login window before starting the agent so the profile is not in use. The agent does not bypass security checks; if a check appears during a run, it pauses for you or stops.
+
 ## Statuses
 
 | Status | Meaning |

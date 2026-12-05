@@ -1,0 +1,15 @@
+{
+  "_note": "Match scoring settings. Edit values here; no source change needed. Weights must sum to 100. The score is computed in code from these weights; the LLM never sets the number.",
+  "weights": {
+    "skills": 40,
+    "experience": 20,
+    "role": 20,
+    "qualifications": 10,
+    "location": 10
+  },
+  "minEvidenceWeight": 30,
+  "staleDays": 45,
+  "missingPollsToExpire": 2,
+  "dedupe": { "titleSimilarity": 0.75, "companySimilarity": 0.65 },
+  "minScoreToShow": 0
+}

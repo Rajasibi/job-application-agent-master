@@ -63,7 +63,7 @@ test('ATS parsers: Greenhouse / Lever / Ashby / SmartRecruiters / Workable -> no
   assert.deepEqual([gh[0].title, gh[0].location, gh[0].url, gh[0].description], ['AI Engineer', 'Chennai', 'https://boards.greenhouse.io/acme/jobs/5', 'Build LLMs']);
   const lv = ats.NORMALIZE.lever([{ id: 'l1', text: 'ML Engineer', categories: { location: 'Remote' }, hostedUrl: 'https://jobs.lever.co/x/l1', descriptionPlain: 'Do ML' }], { id: 'x' });
   assert.equal(lv[0].url, 'https://jobs.lever.co/x/l1');
-  const ash = ats.NORMALIZE.ashby({ jobs: [{ id: 'a1', title: 'NLP Engineer', location: 'Coimbatore', isRemote: true, jobUrl: 'https://jobs.ashbyhq.com/x/a1', descriptionPlain: 'NLP' }] }, { id: 'x' });
+  const ash = ats.NORMALIZE.ashby({ jobs: [{ id: 'a1', title: 'NLP Engineer', isListed: true, location: 'Coimbatore', isRemote: true, jobUrl: 'https://jobs.ashbyhq.com/x/a1', descriptionPlain: 'NLP' }] }, { id: 'x' });
   assert.match(ash[0].location, /Coimbatore.*Remote/);
   const sr = ats.NORMALIZE.smartrecruiters({ content: [{ id: 's1', name: 'AI Developer', location: { city: 'Chennai', country: 'in' } }] }, { id: 'x' });
   assert.equal(sr[0].title, 'AI Developer');

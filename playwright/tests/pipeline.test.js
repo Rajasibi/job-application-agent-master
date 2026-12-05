@@ -85,10 +85,9 @@ test('outcome: engine result -> status + exact next action; APPLIED only from a 
   assert.equal(o({ success: false, error: 'naukri_apply.js exited 1' }).status, 'FAILED');
 });
 
-// ---------- Sheets: column L "Next action" ----------
-function mockSheets(header) {
+// ---------- Sheets: the "Next action" reaches both tabs ----------
+function mockSheets() {
   const calls = [];
-  let row1 = header;
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', c => { body += c; });
@@ -99,29 +98,28 @@ function mockSheets(header) {
       const json = o => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
       if (req.url.startsWith('/token')) return json({ access_token: 't', expires_in: 3600 });
       const u = decodeURIComponent(req.url);
-      if (req.method === 'GET' && /A1:O1/.test(u)) return json({ values: [row1] });
-      if (req.method === 'PUT' && /!L1:O1/.test(u)) { row1 = [...row1, 'Next action', 'Source', 'Security status', 'Checkpoint']; return json({}); }
-      if (req.method === 'GET' && /J:J/.test(u)) return json({ values: [['Job URL']] });
+      if (req.method === 'GET' && /\?fields=/.test(u)) return json({ sheets: [{ properties: { title: 'To Apply', sheetId: 1 } }, { properties: { title: 'All Jobs', sheetId: 2 } }] });
+      if (req.method === 'GET' && /!A1:L1/.test(u)) return json({});
+      if (req.method === 'GET' && /!(G:G|H:H)/.test(u)) return json({ values: [['Job URL']] });
       return json({});
     });
   });
   return new Promise(r => server.listen(0, '127.0.0.1', () => r({ base: `http://127.0.0.1:${server.address().port}`, calls, close: () => new Promise(c => server.close(c)) })));
 }
 
-test('Sheets: an existing 11-column sheet gets "Next action" in L1 once; rows carry 12 values', async () => {
-  const { createSheetsSync, COLUMNS } = require('../../helper-service/sheets_sync');
+test('Sheets: a job waiting for you carries its next action into To Apply and All Jobs', async () => {
+  const { createSheetsSync, TO_APPLY_COLUMNS, ALL_COLUMNS } = require('../../helper-service/sheets_sync');
   const { privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
   const keyFile = path.join(tmp, 'sa.json');
   fs.writeFileSync(keyFile, JSON.stringify({ client_email: 'x@y.iam.gserviceaccount.com', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) }));
-  const m = await mockSheets(COLUMNS.slice(0, 11));
+  const m = await mockSheets();
   try {
     const s = createSheetsSync({ sheetId: 'sheet', keyFile, outboxPath: path.join(tmp, 'outbox.json'), baseUrl: m.base, tokenUrl: `${m.base}/token` });
-    s.enqueue({ job_url: 'https://x/1', company: 'Acme', status: 'NEEDS_REVIEW', next_action: 'Open the job link and click Apply on Naukri' });
+    s.enqueue({ id: 'abc', job_url: 'https://x/1', company: 'Acme', status: 'NEEDS_REVIEW', fit_score: 85, next_action: 'Open the job link and click Apply on Naukri' });
     await s.flush();
-    assert.ok(m.calls.some(c => c.method === 'PUT' && /!L1:O1/.test(c.url)), 'L1:O1 headers written');
-    const append = m.calls.find(c => /:append/.test(c.url));
-    assert.equal(append.body.values[0].length, 15);
-    assert.equal(append.body.values[0][11], 'Open the job link and click Apply on Naukri');
+    const appendTo = tab => m.calls.find(c => /:append/.test(c.url) && c.url.includes(`/${tab}!`));
+    assert.equal(appendTo('To Apply').body.values[0][TO_APPLY_COLUMNS.indexOf('Next action')], 'Open the job link and click Apply on Naukri');
+    assert.equal(appendTo('All Jobs').body.values[0][ALL_COLUMNS.indexOf('Next action')], 'Open the job link and click Apply on Naukri');
     assert.equal(s.status().pending, 0);
   } finally { await m.close(); }
 });
